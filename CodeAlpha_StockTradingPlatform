@@ -1,0 +1,329 @@
+import java.io.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+public class StockTradingSimulator {
+    private static final String DATA_FILE = "portfolio.ser";
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        Map<String, Stock> market = initMarket();
+        Portfolio portfolio = null;
+
+        // Try auto-load portfolio
+        try {
+            portfolio = loadPortfolio(DATA_FILE);
+            System.out.println("Loaded saved portfolio from '" + DATA_FILE + "'.");
+        } catch (Exception e) {
+            portfolio = new Portfolio(10000.0); // default starting cash
+            System.out.println("No saved portfolio found — starting new portfolio with $10,000.");
+        }
+
+        boolean running = true;
+        while (running) {
+            System.out.println("\n=== STOCK TRADING SIMULATOR ===");
+            System.out.println("1. View Market (updates prices)");
+            System.out.println("2. Buy Stock");
+            System.out.println("3. Sell Stock");
+            System.out.println("4. View Portfolio & Performance");
+            System.out.println("5. View Transactions");
+            System.out.println("6. Save Portfolio");
+            System.out.println("7. Load Portfolio (replace current)");
+            System.out.println("8. Exit");
+            int choice = readInt(sc, "Choose an option (1-8): ");
+
+            switch (choice) {
+                case 1 -> {
+                    updateMarket(market);
+                    portfolio.recordSnapshot(market);
+                    showMarket(market);
+                }
+                case 2 -> {
+                    showMarket(market);
+                    String sym = readString(sc, "Enter stock symbol to BUY: ").toUpperCase();
+                    Stock s = market.get(sym);
+                    if (s == null) {
+                        System.out.println("Symbol not found in market.");
+                        break;
+                    }
+                    int qty = readInt(sc, "Quantity to buy: ");
+                    portfolio.buy(s, qty);
+                }
+                case 3 -> {
+                    portfolio.printHoldings(market);
+                    String sym = readString(sc, "Enter stock symbol to SELL: ").toUpperCase();
+                    Stock s = market.get(sym);
+                    if (s == null) {
+                        System.out.println("Symbol not found in market.");
+                        break;
+                    }
+                    int qty = readInt(sc, "Quantity to sell: ");
+                    portfolio.sell(s, qty);
+                }
+                case 4 -> {
+                    portfolio.printPortfolio(market);
+                    portfolio.printHistory(10); // show last 10 snapshots
+                }
+                case 5 -> portfolio.printTransactions();
+                case 6 -> {
+                    try {
+                        savePortfolio(DATA_FILE, portfolio);
+                        System.out.println("Portfolio saved to '" + DATA_FILE + "'.");
+                    } catch (IOException ex) {
+                        System.out.println("Save failed: " + ex.getMessage());
+                    }
+                }
+                case 7 -> {
+                    try {
+                        portfolio = loadPortfolio(DATA_FILE);
+                        System.out.println("Portfolio loaded from '" + DATA_FILE + "'.");
+                    } catch (Exception ex) {
+                        System.out.println("Load failed: " + ex.getMessage());
+                    }
+                }
+                case 8 -> {
+                    String ans = readString(sc, "Save before exit? (Y/n): ").trim();
+                    if (ans.isEmpty() || ans.equalsIgnoreCase("y")) {
+                        try {
+                            savePortfolio(DATA_FILE, portfolio);
+                            System.out.println("Portfolio saved.");
+                        } catch (IOException ex) {
+                            System.out.println("Save failed: " + ex.getMessage());
+                        }
+                    }
+                    System.out.println("Exiting. Goodbye!");
+                    running = false;
+                }
+                default -> System.out.println("Invalid choice.");
+            }
+        }
+        sc.close();
+    }
+
+    /* ----------------- Market helpers ----------------- */
+    private static Map<String, Stock> initMarket() {
+        Map<String, Stock> m = new LinkedHashMap<>();
+        m.put("AAPL", new Stock("AAPL", 150.00));
+        m.put("GOOG", new Stock("GOOG", 2800.00));
+        m.put("TSLA", new Stock("TSLA", 700.00));
+        m.put("AMZN", new Stock("AMZN", 3400.00));
+        m.put("MSFT", new Stock("MSFT", 320.00));
+        return m;
+    }
+
+    private static void updateMarket(Map<String, Stock> market) {
+        for (Stock s : market.values()) s.updatePrice();
+    }
+
+    private static void showMarket(Map<String, Stock> market) {
+        System.out.println("\n--- MARKET PRICES ---");
+        for (Stock s : market.values()) System.out.println(s);
+    }
+
+    /* ----------------- I/O helpers ----------------- */
+    private static void savePortfolio(String file, Portfolio p) throws IOException {
+        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(file))) {
+            oos.writeObject(p);
+        }
+    }
+
+    private static Portfolio loadPortfolio(String file) throws IOException, ClassNotFoundException {
+        try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(file))) {
+            Object obj = ois.readObject();
+            if (obj instanceof Portfolio) return (Portfolio) obj;
+            throw new IOException("File does not contain a Portfolio.");
+        }
+    }
+
+    /* ----------------- Input helpers ----------------- */
+    private static int readInt(Scanner sc, String prompt) {
+        while (true) {
+            try {
+                System.out.print(prompt);
+                String line = sc.nextLine();
+                return Integer.parseInt(line.trim());
+            } catch (Exception e) {
+                System.out.println("Please enter a valid integer.");
+            }
+        }
+    }
+
+    private static String readString(Scanner sc, String prompt) {
+        System.out.print(prompt);
+        return sc.nextLine();
+    }
+}
+
+/* ================= Domain classes ================= */
+
+class Stock implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private final String symbol;
+    private double price;
+
+    public Stock(String symbol, double price) {
+        this.symbol = symbol.toUpperCase();
+        this.price = price;
+    }
+
+    public String getSymbol() { return symbol; }
+    public double getPrice() { return price; }
+
+    // random walk price update +/- up to 5%
+    public void updatePrice() {
+        double pct = (Math.random() - 0.5) * 0.10; // -5% .. +5%
+        price += price * pct;
+        if (price < 0.01) price = 0.01;
+    }
+
+    @Override
+    public String toString() {
+        return symbol + " : $" + String.format("%.2f", price);
+    }
+}
+
+class Transaction implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private final String type; // "BUY" or "SELL"
+    private final String symbol;
+    private final int quantity;
+    private final double pricePerShare;
+    private final Date when;
+
+    public Transaction(String type, String symbol, int quantity, double pricePerShare) {
+        this.type = type;
+        this.symbol = symbol;
+        this.quantity = quantity;
+        this.pricePerShare = pricePerShare;
+        this.when = new Date();
+    }
+
+    @Override
+    public String toString() {
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        return String.format("%s | %s %d %s @ $%.2f", sdf.format(when), type, quantity, symbol, pricePerShare);
+    }
+}
+
+class Snapshot implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private final Date when;
+    private final double totalValue;
+
+    public Snapshot(Date when, double totalValue) {
+        this.when = when;
+        this.totalValue = totalValue;
+    }
+
+    public Date getWhen() { return when; }
+    public double getTotalValue() { return totalValue; }
+}
+
+class Portfolio implements Serializable {
+    private static final long serialVersionUID = 1L;
+    private double cash;
+    private final Map<String, Integer> holdings = new HashMap<>();
+    private final List<Transaction> transactions = new ArrayList<>();
+    private final List<Snapshot> history = new ArrayList<>();
+
+    public Portfolio(double startingCash) {
+        this.cash = startingCash;
+    }
+
+    public synchronized void buy(Stock stock, int qty) {
+        if (qty <= 0) { System.out.println("Quantity must be positive."); return; }
+        double cost = stock.getPrice() * qty;
+        if (cost > cash + 1e-9) {
+            System.out.println("Insufficient cash to complete purchase. Needed: $" + String.format("%.2f", cost));
+            return;
+        }
+        cash -= cost;
+        holdings.put(stock.getSymbol(), holdings.getOrDefault(stock.getSymbol(), 0) + qty);
+        transactions.add(new Transaction("BUY", stock.getSymbol(), qty, stock.getPrice()));
+        System.out.println("Bought " + qty + " shares of " + stock.getSymbol() + " for $" + String.format("%.2f", cost));
+    }
+
+    public synchronized void sell(Stock stock, int qty) {
+        if (qty <= 0) { System.out.println("Quantity must be positive."); return; }
+        int owned = holdings.getOrDefault(stock.getSymbol(), 0);
+        if (qty > owned) {
+            System.out.println("You do not own that many shares.");
+            return;
+        }
+        double proceed = stock.getPrice() * qty;
+        cash += proceed;
+        int remaining = owned - qty;
+        if (remaining == 0) holdings.remove(stock.getSymbol());
+        else holdings.put(stock.getSymbol(), remaining);
+        transactions.add(new Transaction("SELL", stock.getSymbol(), qty, stock.getPrice()));
+        System.out.println("Sold " + qty + " shares of " + stock.getSymbol() + " for $" + String.format("%.2f", proceed));
+    }
+
+    public synchronized double getTotalValue(Map<String, Stock> market) {
+        double total = cash;
+        for (Map.Entry<String, Integer> e : holdings.entrySet()) {
+            Stock s = market.get(e.getKey());
+            double price = (s != null) ? s.getPrice() : 0.0;
+            total += price * e.getValue();
+        }
+        return total;
+    }
+
+    public synchronized void recordSnapshot(Map<String, Stock> market) {
+        double value = getTotalValue(market);
+        history.add(new Snapshot(new Date(), value));
+        // optional: limit history to last 1000 entries
+        if (history.size() > 1000) history.remove(0);
+    }
+
+    public synchronized void printPortfolio(Map<String, Stock> market) {
+        System.out.println("\n--- PORTFOLIO ---");
+        System.out.println("Cash available: $" + String.format("%.2f", cash));
+        if (holdings.isEmpty()) {
+            System.out.println("No holdings.");
+        } else {
+            System.out.println("Holdings:");
+            for (Map.Entry<String, Integer> e : holdings.entrySet()) {
+                Stock s = market.get(e.getKey());
+                double price = (s != null) ? s.getPrice() : 0.0;
+                System.out.println("  " + e.getKey() + " : " + e.getValue() + " shares  (market $" + String.format("%.2f", price) + ")");
+            }
+        }
+        System.out.println("Total portfolio value: $" + String.format("%.2f", getTotalValue(market)));
+    }
+
+    public synchronized void printHoldings(Map<String, Stock> market) {
+        System.out.println("\n--- YOUR HOLDINGS ---");
+        if (holdings.isEmpty()) {
+            System.out.println("No holdings.");
+            return;
+        }
+        for (Map.Entry<String, Integer> e : holdings.entrySet()) {
+            Stock s = market.get(e.getKey());
+            double price = (s != null) ? s.getPrice() : 0.0;
+            System.out.println(e.getKey() + " : " + e.getValue() + " shares  (market $" + String.format("%.2f", price) + ")");
+        }
+    }
+
+    public synchronized void printTransactions() {
+        System.out.println("\n--- TRANSACTIONS ---");
+        if (transactions.isEmpty()) {
+            System.out.println("No transactions yet.");
+            return;
+        }
+        for (Transaction t : transactions) System.out.println(t);
+    }
+
+    public synchronized void printHistory(int lastN) {
+        System.out.println("\n--- PERFORMANCE (snapshots) ---");
+        if (history.isEmpty()) {
+            System.out.println("No snapshots recorded yet. View market (option 1) to record snapshots.");
+            return;
+        }
+        int start = Math.max(0, history.size() - lastN);
+        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        for (int i = start; i < history.size(); i++) {
+            Snapshot s = history.get(i);
+            System.out.println(sdf.format(s.getWhen()) + " -> $" + String.format("%.2f", s.getTotalValue()));
+        }
+    }
+}
